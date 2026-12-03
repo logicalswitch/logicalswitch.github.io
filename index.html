@@ -51,6 +51,7 @@
 }
 
 *,*::before,*::after{box-sizing:border-box}
+html,body{overflow-x:clip}
 body{margin:0}
 [hidden]{display:none!important}
 html{scroll-behavior:smooth}
@@ -178,8 +179,19 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;paddin
 @media (max-width: 520px){
   .services{grid-template-columns:minmax(0,1fr);gap:28px}
 }
+/* Switch-on sequence: press → ring → headline words → button glow → icons power on */
+.plate::after{content:"";position:absolute;inset:-1px;border-radius:20px;border:2px solid var(--accent);opacity:0;pointer-events:none}
+.seq-ring .plate::after{animation:ls-ring .9s cubic-bezier(.2,.7,.2,1) both}
+@keyframes ls-ring{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(1.45)}}
+.seq-words .w{display:inline-block;animation:ls-word .5s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i) * 70ms + 250ms)}
+@keyframes ls-word{0%{opacity:0;transform:translateY(.35em);filter:blur(3px)}100%{opacity:1;transform:none;filter:none}}
+.seq-cta .btn{animation:ls-glow 1.1s ease-out both}
+@keyframes ls-glow{0%{box-shadow:0 0 0 0 rgba(240,168,74,.65)}100%{box-shadow:0 0 0 14px rgba(240,168,74,0)}}
+.service.power .icon{animation:ls-power .7s steps(1,end) both, ls-halo 1.2s ease-out both;animation-delay:calc(var(--i) * 110ms)}
+@keyframes ls-power{0%{opacity:.15}18%{opacity:1}30%{opacity:.35}44%{opacity:1}56%{opacity:.6}100%{opacity:1}}
+@keyframes ls-halo{0%{filter:drop-shadow(0 0 0 rgba(240,168,74,0))}35%{filter:drop-shadow(0 0 6px rgba(240,168,74,.9))}100%{filter:drop-shadow(0 0 0 rgba(240,168,74,0))}}
 @media (prefers-reduced-motion: reduce){
-  *,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}
+  *,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;animation-delay:0s!important}
   html{scroll-behavior:auto}
 }
 
@@ -588,10 +600,60 @@ footer{align-items:center}
   });
   setLang(detectLang(), false);
 
+  // Switch-on sequence: one step triggers the next
+  var heroOn = document.querySelector('h1 .state[data-when="on"]');
+  var services = Array.prototype.slice.call(document.querySelectorAll('.service'));
+  services.forEach(function(el, i){ el.style.setProperty('--i', i); });
+  var seqTimers = [];
+  function later(fn, ms){ seqTimers.push(setTimeout(fn, ms)); }
+  function clearSeq(){
+    seqTimers.forEach(clearTimeout); seqTimers = [];
+    root.classList.remove('seq-ring', 'seq-words', 'seq-cta');
+    services.forEach(function(el){ el.classList.remove('power'); });
+    heroOn.textContent = t('hero.on');
+  }
+  function splitWords(el){
+    var words = el.textContent.split(' ');
+    el.textContent = '';
+    words.forEach(function(w, i){
+      var span = document.createElement('span');
+      span.className = 'w'; span.style.setProperty('--i', i); span.textContent = w;
+      el.appendChild(span);
+      if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
+    });
+    return words.length;
+  }
+  function powerServices(){
+    services.forEach(function(el){ el.classList.add('power'); });
+    later(function(){ services.forEach(function(el){ el.classList.remove('power'); }); }, services.length * 110 + 1300);
+  }
+  function waitForServices(){
+    var grid = document.querySelector('.services .icon');
+    var r = grid.getBoundingClientRect();
+    if (r.bottom < innerHeight - 40 && r.bottom > 0){ powerServices(); return; }
+    if (!('IntersectionObserver' in window)){ powerServices(); return; }
+    var io = new IntersectionObserver(function(entries){
+      if (entries[0].isIntersecting && root.dataset.light === 'on'){ io.disconnect(); powerServices(); }
+    }, { threshold: 1, rootMargin: '0px 0px -40px 0px' });
+    io.observe(grid);
+  }
+  function playSequence(){
+    clearSeq();
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    root.classList.add('seq-ring');
+    var n = splitWords(heroOn);
+    root.classList.add('seq-words');
+    var wordsDone = 250 + n * 70 + 350;
+    later(function(){ root.classList.add('seq-cta'); }, wordsDone);
+    later(waitForServices, wordsDone + 250);
+    later(function(){ root.classList.remove('seq-ring', 'seq-words', 'seq-cta'); heroOn.textContent = t('hero.on'); }, wordsDone + 1400);
+  }
+
   function applyTheme(on){
     root.dataset.light = on ? 'on' : 'off';
     hint.textContent = t(on ? 'hint.on' : 'hint.off');
     states.forEach(function(s){ s.hidden = (s.dataset.when === 'on') !== on; });
+    if (on) playSequence(); else clearSeq();
   }
 
   var busy = false;
